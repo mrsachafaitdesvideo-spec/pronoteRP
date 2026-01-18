@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Pronote RP</title>
+<style>
+body { margin:0; font-family:Arial; background:#e8eef5; }
+#login,#app { display:none; }
+.card { background:white; padding:20px; border-radius:12px; box-shadow:0 0 12px #0002; width:300px; margin:80px auto; }
+input { width:100%; padding:10px; margin:10px 0; border-radius:8px; border:1px solid #ccc; }
+button { width:100%; padding:10px; border:none; border-radius:8px; background:#2e6fdd; color:white; cursor:pointer; margin-bottom:5px; }
+nav { background:#2e6fdd; color:white; padding:15px; font-size:20px; }
+.menu { display:flex; gap:10px; padding:10px; background:#f3f6fc; flex-wrap:wrap; }
+.menu button { width:auto; background:#dce4f7; color:#2e6fdd; }
+table { width:100%; border-collapse:collapse; margin-top:10px; }
+th,td { border:1px solid #ccc; padding:8px; text-align:center; }
+th { background:#2e6fdd; color:white; }
+.del { background:#d9534f; color:white; border:none; padding:6px 8px; border-radius:6px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login" class="card">
+<h2>Connexion / Inscription Pronote RP</h2>
+<input id="user" placeholder="Identifiant">
+<input id="pass" type="password" placeholder="Mot de passe">
+<button onclick="login()">Se connecter</button>
+<button onclick="signup()">S'inscrire</button>
+</div>
+
+<!-- APP -->
+<div id="app">
+<nav id="username"></nav>
+<div class="menu">
+<button onclick="show('notes')">Notes</button>
+<button onclick="show('devoirs')">Devoirs</button>
+<button onclick="show('abs')">Absences</button>
+<button onclick="show('admin')" id="adminBtn" style="display:none;">Admin</button>
+<button onclick="logout()">Déconnexion</button>
+</div>
+
+<!-- Notes -->
+<div id="notes" class="page" style="display:none; padding:15px;">
+<h2>📚 Notes</h2>
+<table id="tabNotes"><tr><th>Matière</th><th>Note</th><th>Appréciation</th><th>Action</th></tr></table>
+</div>
+
+<!-- Devoirs -->
+<div id="devoirs" class="page" style="display:none; padding:15px;">
+<h2>📝 Devoirs</h2>
+<table id="tabDev"><tr><th>Matière</th><th>Devoir</th><th>Action</th></tr></table>
+</div>
+
+<!-- Absences -->
+<div id="abs" class="page" style="display:none; padding:15px;">
+<h2>🚫 Absences</h2>
+<table id="tabAbs"><tr><th>Date</th><th>Motif</th><th>Action</th></tr></table>
+</div>
+
+<!-- Admin -->
+<div id="admin" class="page" style="display:none; padding:15px;">
+<h2>🎛️ Admin – Gestion Pronote RP</h2>
+
+<!-- Ajouter une note -->
+<div id="adminNotes">
+<h3>Ajouter une note</h3>
+<input id="aMat" placeholder="Matière">
+<input id="aNote" placeholder="Note (ex: 15/20)">
+<input id="aApp" placeholder="Appréciation">
+<button onclick="addNote()">Ajouter</button>
+</div>
+
+<!-- Ajouter un devoir -->
+<div id="adminDev">
+<h3>Ajouter un devoir</h3>
+<input id="aDevMat" placeholder="Matière">
+<input id="aDev" placeholder="Devoir">
+<button onclick="addDev()">Ajouter</button>
+</div>
+
+<!-- Ajouter une absence -->
+<div id="adminAbs">
+<h3>Ajouter une absence</h3>
+<input id="aAbsDate" type="date">
+<input id="aAbsMotif" placeholder="Motif">
+<button onclick="addAbs()">Ajouter</button>
+</div>
+</div>
+
+<!-- Firebase Compat -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyAY1C0GI8hEyvL6__fLbjD-OWPelNWprvw",
+  authDomain: "pronote-rp.firebaseapp.com",
+  projectId: "pronote-rp",
+  storageBucket: "pronote-rp.firebasestorage.app",
+  messagingSenderId: "761964227234",
+  appId: "1:761964227234:web:ea4c85b9aaeeeac14f45fb"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// LOGIN / SIGNUP
+async function signup(){
+  let u = document.getElementById("user").value.trim().toLowerCase();
+  let p = document.getElementById("pass").value.trim();
+  if(u===""||p==="") return alert("Remplis tout !");
+  let exists = await db.collection("users").where("username","==",u).get();
+  if(!exists.empty) return alert("Pseudo déjà pris !");
+  await db.collection("users").add({username:u,password:p,role:"eleve"});
+  alert("Inscription réussie ! Connecte-toi maintenant");
+}
+
+async function login(){
+  let u = document.getElementById("user").value.trim().toLowerCase();
+  let p = document.getElementById("pass").value.trim();
+  if(u===""||p==="") return alert("Remplis tout !");
+  let q = await db.collection("users").where("username","==",u).where("password","==",p).get();
+  if(q.empty) return alert("Mauvais identifiants 😭");
+  sessionStorage.setItem("PRP_USER", u);
+  let role = q.docs[0].data().role;
+  initApp(u, role);
+}
+
+function logout(){ sessionStorage.removeItem("PRP_USER"); location.reload(); }
+function show(id){ document.querySelectorAll(".page").forEach(p=>p.style.display="none"); document.getElementById(id).style.display="block"; }
+
+// Init app avec gestion des rôles
+async function initApp(u, role){
+  document.getElementById("login").style.display="none";
+  document.getElementById("app").style.display="block";
+  document.getElementById("username").textContent = "Connecté : " + u;
+
+  // Affichage bouton admin
+  if(role==="admin") document.getElementById("adminBtn").style.display="inline-block";
+  else document.getElementById("adminBtn").style.display="none";
+
+  refresh(role);
+}
+
+// Refresh tables avec permissions
+async function refresh(role){
+  // Notes
+  const tabNotes = document.getElementById("tabNotes");
+  tabNotes.innerHTML = "<tr><th>Matière</th><th>Note</th><th>Appréciation</th><th>Action</th></tr>";
+  let notes = await db.collection("notes").get();
+  notes.forEach(n=>{
+    let data = n.data();
+    let action = "";
+    if(role==="admin") action = `<button class="del" onclick="deleteDoc('notes','${n.id}')">Supprimer</button>`;
+    tabNotes.innerHTML += `<tr>
+      <td>${data.matiere}</td>
+      <td>${data.note}</td>
+      <td>${data.app}</td>
+      <td>${action}</td>
+    </tr>`;
+  });
+
+  // Devoirs
+  const tabDev = document.getElementById("tabDev");
+  tabDev.innerHTML = "<tr><th>Matière</th><th>Devoir</th><th>Action</th></tr>";
+  let devs = await db.collection("devoirs").get();
+  devs.forEach(d=>{
+    let data = d.data();
+    let action = "";
+    if(role==="admin" || role==="CPE") action = `<button class="del" onclick="deleteDoc('devoirs','${d.id}')">Supprimer</button>`;
+    tabDev.innerHTML += `<tr>
+      <td>${data.mat}</td>
+      <td>${data.dev}</td>
+      <td>${action}</td>
+    </tr>`;
+  });
+
+  // Absences
+  const tabAbs = document.getElementById("tabAbs");
+  tabAbs.innerHTML = "<tr><th>Date</th><th>Motif</th><th>Action</th></tr>";
+  let abs = await db.collection("abs").get();
+  abs.forEach(a=>{
+    let data = a.data();
+    let action = "";
+    if(role==="admin" || role==="CPE") action = `<button class="del" onclick="deleteDoc('abs','${a.id}')">Supprimer</button>`;
+    tabAbs.innerHTML += `<tr>
+      <td>${data.date}</td>
+      <td>${data.motif}</td>
+      <td>${action}</td>
+    </tr>`;
+  });
+
+  // Masquer les sections admin si pas admin
+  document.getElementById("adminNotes").style.display = (role==="admin")?"block":"none";
+  document.getElementById("adminDev").style.display = (role==="admin")?"block":"none";
+  document.getElementById("adminAbs").style.display = (role==="admin")?"block":"none";
+}
+
+// Admin functions avec vérification de rôle
+async function addNote(){ 
+  const role = await getRole();
+  if(role!=="admin") return alert("Seul l'admin peut ajouter une note !");
+  await db.collection("notes").add({matiere:aMat.value,note:aNote.value,app:aApp.value}); 
+  refresh(role); 
+}
+async function addDev(){ 
+  const role = await getRole();
+  if(role!=="admin") return alert("Seul l'admin peut ajouter un devoir !");
+  await db.collection("devoirs").add({mat:aDevMat.value,dev:aDev.value}); 
+  refresh(role); 
+}
+async function addAbs(){ 
+  const role = await getRole();
+  if(role!=="admin") return alert("Seul l'admin peut ajouter une absence !");
+  await db.collection("abs").add({date:aAbsDate.value,motif:aAbsMotif.value}); 
+  refresh(role); 
+}
+
+async function deleteDoc(collectionName, docId){
+  const role = await getRole();
+  if(role!=="admin" && role!=="CPE") return alert("Permission refusée !");
+  if(confirm("Supprimer ce document ?")){ await db.collection(collectionName).doc(docId).delete(); refresh(role); }
+}
+
+// Récupérer rôle de l'utilisateur courant
+async function getRole(){
+  const u = sessionStorage.getItem("PRP_USER");
+  let q = await db.collection("users").where("username","==",u).get();
+  if(q.empty) return null;
+  return q.docs[0].data().role;
+}
+
+// Auto-login si déjà connecté
+const storedUser = sessionStorage.getItem("PRP_USER");
+if(storedUser){
+  db.collection("users").where("username","==",storedUser).get().then(q=>{
+    if(!q.empty) initApp(storedUser, q.docs[0].data().role);
+    else document.getElementById("login").style.display="block";
+  });
+}else{
+  document.getElementById("login").style.display="block";
+}
+</script>
+</body>
+</html>
